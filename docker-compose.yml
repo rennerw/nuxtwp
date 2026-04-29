@@ -1,0 +1,79 @@
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: crud_mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${MYSQL_DATABASE}
+      MYSQL_USER: ${MYSQL_USER}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+    volumes:
+      - mysql_data:/var/lib/mysql
+    ports:
+      - "3307:3306"
+    networks:
+      - crud_network
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p${MYSQL_ROOT_PASSWORD}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  wordpress:
+    image: wordpress:6.5-php8.2-apache
+    container_name: crud_wordpress
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      WORDPRESS_DB_HOST: mysql:3306
+      WORDPRESS_DB_NAME: ${MYSQL_DATABASE}
+      WORDPRESS_DB_USER: ${MYSQL_USER}
+      WORDPRESS_DB_PASSWORD: ${MYSQL_PASSWORD}
+      WORDPRESS_TABLE_PREFIX: wp_
+    volumes:
+      - wp_data:/var/www/html
+      - ./src/wp-back-end/themes:/var/www/html/wp-content/themes
+      - ./src/wp-back-end/plugins:/var/www/html/wp-content/plugins
+      - ./src/wp-back-end/uploads:/var/www/html/wp-content/uploads
+      - ./src/wp-back-end/mu-plugins:/var/www/html/wp-content/mu-plugins
+    ports:
+      - "8081:80"
+    networks:
+      - crud_network
+
+  nuxt:
+    build:
+      context: ./src/nuxt-front-end
+      dockerfile: Dockerfile
+      target: ${NODE_ENV:-development}
+    container_name: crud_nuxt
+    restart: unless-stopped
+    depends_on:
+      - wordpress
+    environment:
+      CHOKIDAR_USEPOLLING: "true"
+      CHOKIDAR_INTERVAL: "300"
+      NODE_ENV: ${NODE_ENV:-development}
+      NUXT_PUBLIC_WP_API_URL: ${WP_API_URL}
+      HOST: 0.0.0.0
+      PORT: 3000
+    volumes:
+      - ./src/nuxt-front-end:/app
+      #- /app/node_modules
+      #- /app/.nuxt
+    ports:
+      - "3000:3000"
+    networks:
+      - crud_network
+
+volumes:
+  mysql_data:
+  wp_data:
+
+networks:
+  crud_network:
+    driver: bridge
